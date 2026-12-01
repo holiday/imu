@@ -1,33 +1,34 @@
-/*
-  Motors.h - Library for running motors on 20A ESC using 16 bit Timer1.
-  Created by Rashaad Ramdeen, May 2014.
-*/
+#ifndef MOTORS_H
+#define MOTORS_H
 
-#ifndef Motors_h
-#define Motors_h
+#include <Arduino.h>
 
-#include "Arduino.h"
+class Motors {
+  private:
+    uint16_t _top;
+    uint16_t _esc_low_us;
+    uint16_t _esc_high_us;
 
-class Motors
-{
-	public:
-		int _north_speed;
-		int _south_speed;
+    uint16_t percentToTicks(float percent);
 
-		Motors(int north_pin, int south_pin, int frequency_hz, int esc_low, int esc_high);
-		void init_pwm();
-		void stop_pwm();
-		void throttle_high();
-		void throttle_low();
-		void set_speed_north(float percent);
-		void set_speed_south(float percent);
+  public:
+    Motors(uint16_t frequency_hz = 250, uint16_t esc_low_us = 1000, uint16_t esc_high_us = 2000);
 
-	private:
-		int _esc_low;
-		int _esc_high;
-		int _north_pin;
-		int _south_pin;
-		int _icr1;
+    void init();
+
+    // Individual motor speed setters by percentage (0.0 to 1.0)
+    void setSpeedFL(float percent); // Pin 2
+    void setSpeedRL(float percent); // Pin 3
+    void setSpeedFR(float percent); // Pin 5
+    void setSpeedRR(float percent); // Pin 6
+
+    // Set all 4 motors at once by percentage (0.0 to 1.0)
+    void setSpeedsPercent(float fl, float rl, float fr, float rr);
+
+    // Set all 4 motors directly in microseconds (1000 to 2000 µs)
+    void setSpeedsUs(uint16_t fl, uint16_t rl, uint16_t fr, uint16_t rr);
+
+    void stop();
 };
 
 #endif

@@ -1,64 +1,71 @@
-/*
-  Motors.cpp - Library for running motors on 20A ESC using 16 bit Timer1.
-  Created by Rashaad Ramdeen, May 2014.
-*/
-
 #include "Motors.h"
 
-Motors::Motors(int north_pin, int south_pin, int frequency_hz, int esc_low, int esc_high)
-{
-	pinMode(north_pin, OUTPUT);
-	pinMode(south_pin, OUTPUT);
-	_north_pin = north_pin;
-	_south_pin = south_pin;
-	_icr1 = (16000000/(frequency_hz*8)) - 1;
-	_esc_low = esc_low;
-	_esc_high = esc_high;
-	_north_speed = esc_low;
-	_south_speed = esc_low;
+Motors::Motors(uint16_t frequency_hz, uint16_t esc_low_us, uint16_t esc_high_us) {
+  // With prescaler = 1 at 16 MHz, timer runs at 16,000,000 ticks/sec (16 ticks = 1 us)
+  // Max TOP for 16-bit timer is 65535 -> supports frequencies >= 245 Hz (e.g. 250 Hz or 400 Hz)
+  _top = (16000000UL / frequency_hz) - 1;
+  _esc_low_us = esc_low_us;
+  _esc_high_us = esc_high_us;
 }
 
-void Motors::init_pwm()
-{
-	// Top = [ (cpu_clk_speed Hz / (frequency Hz * prescaled) ] - 1
-	//so for Arduino Uno running at 16Mhz, we want a 100Hz frequency 
-	//Top = 16000000/(100 * 8) - 1 = 19999 
+uint16_t Motors::percentToTicks(float percent) {
+  float clamped = constrain(percent, 0.0f, 1.0f);
 
-	//Fast Pwm, inverted mode, 100Hz, prescaler 8
-	TCCR1A = _BV(WGM11) | _BV(COM1A1) | _BV(COM1A0) | _BV(COM1B1) | _BV(COM1B0);
-	TCCR1B = _BV(WGM13) | _BV(WGM12) | _BV(CS11);
-
-	//one period (Top value)
-	ICR1 = _icr1;
-
-	Motors::stop_pwm();
+  float us = _esc_low_us + (clamped * (_esc_high_us - _esc_low_us));
+  return (uint16_t)(constrain(us, (float)_esc_low_us, (float)_esc_high_us) * 16.0f);
 }
 
-void Motors::stop_pwm(){
-	//pin goes HIGH on this count, since its 0, it will fire on the very first
-	//count so essentially this gives us 5v constant
-	OCR1A = ICR1;
-	OCR1B = ICR1;
+void Motors::init() {
+  pinMode(5, OUTPUT); // FL -> Hardware OCR3A
+  pinMode(3, OUTPUT); // FR -> Hardware OCR3C
+  pinMode(6, OUTPUT); // RR -> Hardware OCR4A
+  pinMode(2, OUTPUT); // RL -> Hardware OCR3B
+
+  // Timer 3: Fast PWM (Mode 14), Non-inverting on A, B, C, Prescaler = 1 (CS30)
+  TCCR3A = _BV(WGM31) | _BV(COM3A1) | _BV(COM3B1) | _BV(COM3C1);
+  TCCR3B = _BV(WGM33) | _BV(WGM32) | _BV(CS30);
+  ICR3 = _top;
+
+  // Timer 4: Fast PWM (Mode 14), Non-inverting on A, Prescaler = 1 (CS40)
+  TCCR4A = _BV(WGM41) | _BV(COM4A1);
+  TCCR4B = _BV(WGM43) | _BV(WGM42) | _BV(CS40);
+  ICR4 = _top;
+
+  // Arm ESCs at minimum throttle
+  stop();
+  delay(3000);
 }
 
-void Motors::throttle_high(){
-	//HIGH throttle (~2ms pulse)
-	OCR1A = ICR1 - _esc_high;
-	OCR1B = ICR1 - _esc_high;
+void Motors::setSpeedFL(float percent) {
+  OCR3A = percentToTicks(percent); // Pin 5
 }
 
-void Motors::throttle_low(){
-	//LOW throttle (~1ms pulse)
-	OCR1A = ICR1 - _esc_low;
-	OCR1B = ICR1 - _esc_low;
+void Motors::setSpeedFR(float percent) {
+  OCR3C = percentToTicks(percent); // Pin 3
 }
 
-void Motors::set_speed_north(float percent) {
-	_north_speed = _esc_low + (int)(percent * (_esc_high - _esc_low));
-	OCR1A = ICR1 - _north_speed;
+void Motors::setSpeedRR(float percent) {
+  OCR4A = percentToTicks(percent); // Pin 6
 }
 
-void Motors::set_speed_south(float percent) {
-	_south_speed = _esc_low + (int)(percent * (_esc_high - _esc_low));
-	OCR1B = ICR1 - _south_speed;
+void Motors::setSpeedRL(float percent) {
+  OCR3B = percentToTicks(percent); // Pin 2
+}
+
+void Motors::setSpeedsPercent(float fl, float rl, float fr, float rr) {
+  setSpeedFL(fl);
+  setSpeedRL(rl);
+  setSpeedFR(fr);
+  setSpeedRR(rr);
+}
+
+void Motors::setSpeedsUs(uint16_t fl, uint16_t rl, uint16_t fr, uint16_t rr) {
+  OCR3A = constrain(fl, _esc_low_us, _esc_high_us) * 16; // Pin 5 (FL)
+  OCR3B = constrain(rl, _esc_low_us, _esc_high_us) * 16; // Pin 2 (RL)
+  OCR3C = constrain(fr, _esc_low_us, _esc_high_us) * 16; // Pin 3 (FR)
+  OCR4A = constrain(rr, _esc_low_us, _esc_high_us) * 16; // Pin 6 (RR)
+}
+
+void Motors::stop() {
+  setSpeedsUs(_esc_low_us, _esc_low_us, _esc_low_us, _esc_low_us);
 }
